@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,3 +65,16 @@ for (const [browser, settings] of Object.entries(browserSettings)) {
   writeFileSync(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`Built dist/${browser}`);
 }
+
+const firefoxOutput = join(root, "dist", "firefox");
+const archiveName = `cloaker-firefox-${sharedManifest.version}.zip`;
+const archive = join(root, "dist", archiveName);
+const archiveFiles = ["manifest.json", ...files];
+const archiveOptions = { cwd: firefoxOutput, stdio: "inherit" };
+
+if (process.platform === "win32") {
+  execFileSync("tar.exe", ["--format", "zip", "-cf", archive, ...archiveFiles], archiveOptions);
+} else {
+  execFileSync("zip", ["-FS", archive, ...archiveFiles], archiveOptions);
+}
+console.log(`Built dist/${archiveName}`);
