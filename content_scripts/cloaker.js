@@ -59,7 +59,7 @@
     return hashArray.map((item) => item.toString(16).padStart(2, "0")).join("");
   }
 
-  async function getDirectText(elem) {
+  function getDirectText(elem) {
     return Array.from(elem.childNodes)
       .filter((node) => node.nodeType === Node.TEXT_NODE)
       .map((node) => node.textContent)

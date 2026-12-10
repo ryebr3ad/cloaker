@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
+const dist = join(root, "dist");
 const backgroundScript = "context-menu-items.js";
 
 const sharedManifest = {
@@ -53,8 +54,10 @@ const files = [
   "LICENSE",
 ];
 
+rmSync(dist, { recursive: true, force: true });
+
 for (const [browser, settings] of Object.entries(browserSettings)) {
-  const output = join(root, "dist", browser);
+  const output = join(dist, browser);
   for (const file of files) {
     const destination = join(output, file);
     mkdirSync(dirname(destination), { recursive: true });
@@ -66,9 +69,9 @@ for (const [browser, settings] of Object.entries(browserSettings)) {
   console.log(`Built dist/${browser}`);
 }
 
-const firefoxOutput = join(root, "dist", "firefox");
-const archiveName = `cloaker-firefox-${sharedManifest.version}.zip`;
-const archive = join(root, "dist", archiveName);
+const firefoxOutput = join(dist, "firefox");
+const archiveName = `cloaker-firefox.zip`;
+const archive = join(dist, archiveName);
 const archiveFiles = ["manifest.json", ...files];
 const archiveOptions = { cwd: firefoxOutput, stdio: "inherit" };
 
