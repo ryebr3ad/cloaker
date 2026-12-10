@@ -41,14 +41,13 @@
   }
 
   async function generateHash(elem) {
-    const clone = elem.cloneNode(true);
-    clone.innerHTML = "";
+    const clone = elem.cloneNode(false);
+    clone.innerText = elem.innerText ?? '';
 
     let stringToHash =
       clone.outerHTML +
-      getElemPositionFromParent(elem) +
-      "|" +
-      elem.parentElement.children.length;
+      clone.innerText +
+      getElemPositionFromParent(elem);
     const textAsBuffer = new TextEncoder().encode(stringToHash);
     const hashBuffer = await window.crypto.subtle.digest(
       "SHA-256",
@@ -82,7 +81,7 @@
     ) {
       const rect = container.getBoundingClientRect();
       if (!rect.width || !rect.height ||
-          x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) {
+        x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) {
         continue;
       }
 
