@@ -9,7 +9,7 @@ const backgroundScript = "context-menu-items.js";
 const sharedManifest = {
   manifest_version: 3,
   name: "Cloaker",
-  version: "2.0.0",
+  version: "2.0.1",
   description: "Adds the ability to hide specified HTML elements on a page",
   icons: { 48: "icons/cloak-48.png" },
   permissions: ["activeTab", "storage", "contextMenus"],

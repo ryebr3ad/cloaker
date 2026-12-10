@@ -42,12 +42,14 @@
 
   async function generateHash(elem) {
     const clone = elem.cloneNode(false);
-    clone.innerText = elem.innerText ?? '';
+    const parentClone = elem.parentElement.cloneNode(false);
 
     let stringToHash =
       clone.outerHTML +
-      clone.innerText +
+      parentClone.outerHTML +
+      getDirectText(elem) +
       getElemPositionFromParent(elem);
+
     const textAsBuffer = new TextEncoder().encode(stringToHash);
     const hashBuffer = await window.crypto.subtle.digest(
       "SHA-256",
@@ -55,6 +57,14 @@
     );
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     return hashArray.map((item) => item.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function getDirectText(elem) {
+    return Array.from(elem.childNodes)
+      .filter((node) => node.nodeType === Node.TEXT_NODE)
+      .map((node) => node.textContent)
+      .join("")
+      .trim();
   }
 
   function getElemPositionFromParent(elem) {
