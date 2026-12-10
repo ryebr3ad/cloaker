@@ -1,37 +1,28 @@
-function listenForCloakingStrategy() {
-  function cloak(tabs) {
-    browser.tabs.sendMessage(tabs[0].id, {
-      command: "cloak",
-    });
-  }
+const extension = globalThis.browser ?? globalThis.chrome;
 
-  function uncloak(tabs) {
-    browser.tabs.sendMessage(tabs[0].id, {
-      command: "uncloak",
-    });
-  }
+const commands = {
+  "start-button": "cloak",
+  "end-button": "uncloak",
+  "clear-memory": "clear",
+};
 
-  function clearMemory(tabs) {
-    browser.tabs.sendMessage(tabs[0].id, {
-      command: "clear",
-    });
-  }
+document.querySelector(".button-container").addEventListener("click", async (event) => {
+  const command = commands[event.target.id];
+  if (!command) return;
 
-  document.addEventListener("click", (e) => {
-    if (e.target.id === "start-button") {
-      browser.tabs.query({ active: true, currentWindow: true }).then(cloak);
+  const status = document.getElementById("status");
+  try {
+    const [tab] = await extension.tabs.query({ active: true, currentWindow: true });
+    if (tab?.id == null) {
+      status.textContent = "No active tab is available.";
+      return;
     }
 
-    if (e.target.id === "end-button") {
-      browser.tabs.query({ active: true, currentWindow: true }).then(uncloak);
-    }
-
-    if (e.target.id === "clear-memory") {
-      browser.tabs
-        .query({ active: true, currentWindow: true })
-        .then(clearMemory);
-    }
-  });
-}
-
-browser.tabs.getCurrent().then(listenForCloakingStrategy);
+    const response = await extension.tabs.sendMessage(tab.id, { command });
+    if (!response?.ok) throw new Error("Cloaker command failed.");
+    status.textContent = "";
+  } catch (error) {
+    status.textContent = "Cloaker could not run on this page.";
+    console.warn(error);
+  }
+});

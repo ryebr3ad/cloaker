@@ -1,11 +1,11 @@
 (() => {
-  setInterval(implementInitialLoad, 1000);
-
+  const extension = globalThis.browser ?? globalThis.chrome;
   if (window.hasRun) {
     return;
   }
 
   window.hasRun = true;
+  const hostname = window.location.hostname;
 
   const CONTAINER_ELEMENTS = [
     "div",
@@ -16,37 +16,28 @@
     "footer",
   ];
 
+  const CONTAINER_SELECTOR = CONTAINER_ELEMENTS.join(",");
+  const WRAPPER_TOLERANCE = 2;
+
   const CLOAKER_ATTR_NAME = "cloaker-unique-hash";
   const CLOAK_CLASS = "cloaker-cloak";
-  const HOVER_CLASS = "show-hover";
-  const OVELRAY_ID = "cloaker-overlay";
+  const HIGHLIGHT_CLASS = "cloaker-highlight";
+  const OVERLAY_ID = "cloaker-overlay";
 
-  let currEl = null;
-  let cloakerActive = false;
+  let targets = [];
+  let selectedIndex = 0;
+  let overlay = null;
+  let highlight = null;
+  let pointer = null;
 
-  function hashAllElements() {
+  async function hashAllElements() {
     const query = CONTAINER_ELEMENTS.map(
       (e) => `${e}:not([${CLOAKER_ATTR_NAME}])`
     ).join(",");
-    document.querySelectorAll(query).forEach(async (e) => {
-      elemHash = await generateHash(e);
+    await Promise.all(Array.from(document.querySelectorAll(query), async (e) => {
+      const elemHash = await generateHash(e);
       e.setAttribute(CLOAKER_ATTR_NAME, elemHash);
-    });
-  }
-
-  function getContainerElement(elem) {
-    //bubble up to the closest container element
-    while (elem && !isContainerElement(elem)) {
-      elem = elem.parentElement;
-    }
-    return elem;
-  }
-
-  function isContainerElement(elem) {
-    return (
-      elem &&
-      CONTAINER_ELEMENTS.filter((e) => elem.tagName.toLowerCase() === e).length
-    );
+    }));
   }
 
   async function generateHash(elem) {
@@ -76,140 +67,161 @@
     return -1;
   }
 
-  async function digestClick(e) {
-    if (currEl) {
-      let elem = currEl;
-      let storage = await browser.storage.local.get();
-      storage[window.location.hostname].push(
-        elem.getAttribute(CLOAKER_ATTR_NAME)
-      );
-      browser.storage.local.set(storage);
+  function getTargets() {
+    if (!pointer) return [];
 
+    const { x, y } = pointer;
+    const hit = document.elementsFromPoint(x, y).find(
+      (element) => !overlay.contains(element) && !element.closest(`.${CLOAK_CLASS}`)
+    );
+    const candidates = [];
+    for (
+      let container = hit?.closest(CONTAINER_SELECTOR);
+      container;
+      container = container.parentElement?.closest(CONTAINER_SELECTOR)
+    ) {
+      const rect = container.getBoundingClientRect();
+      if (!rect.width || !rect.height ||
+          x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) {
+        continue;
+      }
+
+      const previous = candidates.at(-1)?.rect;
+      if (previous && ["left", "top", "right", "bottom"].every(
+        (edge) => Math.abs(rect[edge] - previous[edge]) <= WRAPPER_TOLERANCE
+      )) {
+        continue;
+      }
+
+      candidates.push({ element: container, rect });
+    }
+    return candidates;
+  }
+
+  function drawHighlight() {
+    const target = targets[selectedIndex];
+    highlight.hidden = !target;
+    if (!target) return;
+
+    const { left, top, width, height } = target.rect;
+    Object.assign(highlight.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+    });
+  }
+
+  function updateHighlight() {
+    const nextTargets = getTargets();
+    const previousSelection = targets[selectedIndex]?.element;
+    selectedIndex = nextTargets[0]?.element === targets[0]?.element
+      ? Math.max(0, nextTargets.findIndex(({ element }) => element === previousSelection))
+      : 0;
+    targets = nextTargets;
+    drawHighlight();
+  }
+
+  function selectContainer(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (!targets.length) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.key === "ArrowUp" ? 1 : -1;
+    selectedIndex = Math.max(0, Math.min(targets.length - 1, selectedIndex + step));
+    drawHighlight();
+  }
+
+  function applyHover(event) {
+    pointer = { x: event.clientX, y: event.clientY };
+    updateHighlight();
+  }
+
+  function leaveCloak() {
+    pointer = null;
+    updateHighlight();
+  }
+
+  async function digestClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    applyHover(event);
+    const elem = targets[selectedIndex]?.element;
+    if (!elem) return;
+
+    try {
+      const hash = elem.getAttribute(CLOAKER_ATTR_NAME) ?? await generateHash(elem);
+      const { [hostname]: hashes = [] } = await extension.storage.local.get(hostname);
+      elem.setAttribute(CLOAKER_ATTR_NAME, hash);
+      await extension.storage.local.set({ [hostname]: [...hashes, hash] });
       elem.classList.add(CLOAK_CLASS);
+      if (overlay) updateHighlight();
+    } catch (error) {
+      console.warn("Cloaker could not save the selected element.", error);
     }
-  }
-
-  function leaveCloak(e) {
-    currEl = null;
-    document.querySelectorAll(`.${HOVER_CLASS}`).forEach((e) => {
-      e.classList.remove(HOVER_CLASS);
-    });
-  }
-
-  function applyHover(e) {
-    document.querySelectorAll(`.${HOVER_CLASS}`).forEach((e) => {
-      if (e !== currEl) {
-        e.classList.remove(HOVER_CLASS);
-      }
-    });
-    let elem = getElemAtPos(document.body, e.clientX, e.clientY);
-    elem = getContainerElement(elem);
-    while (elem && elem.classList.contains(CLOAK_CLASS)) {
-      elem = getContainerElement(elem.parentElement);
-    }
-    if (elem) {
-      elem.classList.add(HOVER_CLASS);
-      currEl = elem;
-    }
-  }
-
-  function getElemAtPos(elem, x, y) {
-    //Check to see if the function exists, meaning that it even has a client rectangle to observe
-    let candidateElem = elem;
-    let scrollX = x - window.scrollX;
-    let scrollY = y - window.scrollY;
-    if (elem.children.length > 0) {
-      for (let pos in elem.children) {
-        let child = elem.children[pos];
-        if (
-          child.id !== OVELRAY_ID &&
-          child.getBoundingClientRect &&
-          child.checkVisibility &&
-          child.checkVisibility()
-        ) {
-          let rect = child.getBoundingClientRect();
-          if (isBounded(rect, x, y)) {
-            candidateElem = getElemAtPos(child, x, y);
-          }
-          //If an element wasn't found at the real x and y postion, check the scroll adjusted position
-          if (candidateElem === elem) {
-            if (isBounded(rect, scrollX, scrollY)) {
-              candidateElem = getElemAtPos(child, x, y);
-            }
-          }
-        }
-      }
-    }
-    return candidateElem;
-  }
-
-  function isBounded(rect, x, y) {
-    return rect.top < y && rect.bottom > y && rect.right > x && rect.left < x;
   }
 
   async function digestMessage(message) {
-    if (message.command === "cloak" && !cloakerActive) {
-      let cloak = document.createElement("div");
-      cloak.setAttribute("id", OVELRAY_ID);
-      cloak.addEventListener("mouseout", leaveCloak);
-      document.body.append(cloak);
-      document.addEventListener("click", digestClick);
-      document.addEventListener("mousemove", applyHover);
-      cloakerActive = true;
-    } else if (message.command === "uncloak" && cloakerActive) {
-      document.getElementById(OVELRAY_ID).remove();
-      document.removeEventListener("click", digestClick);
-      document.removeEventListener("mousemove", applyHover);
-      document.querySelectorAll(`.${HOVER_CLASS}`).forEach((e) => {
-        e.classList.remove(HOVER_CLASS);
-      });
-      currEl = null;
-      cloakerActive = false;
+    if (message.command === "cloak" && !overlay) {
+      overlay = document.createElement("div");
+      overlay.id = OVERLAY_ID;
+      overlay.setAttribute("aria-hidden", "true");
+      highlight = document.createElement("div");
+      highlight.className = HIGHLIGHT_CLASS;
+      highlight.hidden = true;
+      overlay.append(highlight);
+      overlay.addEventListener("mousemove", applyHover);
+      overlay.addEventListener("mouseleave", leaveCloak);
+      overlay.addEventListener("click", digestClick);
+      document.body.append(overlay);
+      window.addEventListener("scroll", updateHighlight, true);
+      window.addEventListener("resize", updateHighlight);
+      window.addEventListener("keydown", selectContainer, true);
+    } else if (message.command === "uncloak" && overlay) {
+      window.removeEventListener("scroll", updateHighlight, true);
+      window.removeEventListener("resize", updateHighlight);
+      window.removeEventListener("keydown", selectContainer, true);
+      overlay.remove();
+      overlay = null;
+      highlight = null;
+      pointer = null;
+      targets = [];
+      selectedIndex = 0;
     } else if (message.command === "clear") {
-      let storage = await getStorage();
-      console.log("in clear");
-      storage[window.location.hostname] = [];
-      browser.storage.local.set(storage);
+      await extension.storage.local.remove(hostname);
       document.querySelectorAll(`.${CLOAK_CLASS}`).forEach((elem) => {
         elem.classList.remove(CLOAK_CLASS);
       });
+      if (overlay) updateHighlight();
     }
   }
 
   async function implementInitialLoad() {
-    let storage = await browser.storage.local.get();
-    if (!storage || !storage[window.location.hostname]) {
-      let storage = {};
-      storage[window.location.hostname] = [];
-      browser.storage.local.set(storage);
-    }
-    modifyKnownElements(storage);
-  }
-
-  async function modifyKnownElements(storage) {
-    let hashes = storage[window.location.hostname];
-    if (hashes) {
-      hashAllElements();
-      hashes.forEach((hash) => {
-        const elemToCloak = document.querySelector(
+    const { [hostname]: hashes = [] } = await extension.storage.local.get(hostname);
+    if (hashes.length) {
+      await hashAllElements();
+      for (const hash of hashes) {
+        const elem = document.querySelector(
           `[${CLOAKER_ATTR_NAME}='${hash}']`
         );
-        if (elemToCloak) {
-          elemToCloak.classList.add(CLOAK_CLASS);
-        }
-      });
+        if (elem) elem.classList.add(CLOAK_CLASS);
+      }
     }
   }
+  setInterval(implementInitialLoad, 1000);
 
-  async function getStorage() {
-    let storage = await browser.storage.local.get();
-    if (!storage || !storage[window.location.hostname]) {
-      let storage = {};
-      storage[window.location.hostname] = [];
-      browser.storage.local.set(storage);
-    }
-    return storage;
-  }
+  extension.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!["cloak", "uncloak", "clear"].includes(message.command)) return;
 
-  browser.runtime.onMessage.addListener(digestMessage);
+    digestMessage(message).then(
+      () => sendResponse({ ok: true }),
+      (error) => {
+        console.warn("Cloaker command failed.", error);
+        sendResponse({ ok: false });
+      }
+    );
+    return true;
+  });
 })();

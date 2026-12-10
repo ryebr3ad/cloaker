@@ -1,64 +1,30 @@
-function onCreated() {
-  if (browser.runtime.lastError) {
-    console.log(`Error: ${browser.runtime.lastError}`);
-  } else {
-    console.log("Item created successfully");
+const extension = globalThis.browser ?? globalThis.chrome;
+
+const menuItems = [
+  { id: "separator-1", type: "separator" },
+  { id: "toggle-cloaker", title: "Toggle Cloaker", command: "cloak" },
+  { id: "disable-cloaker", title: "Disable Cloaker", command: "uncloak" },
+  { id: "make-all-visible", title: "Make All Visible", command: "clear" },
+];
+
+extension.runtime.onInstalled.addListener(async () => {
+  await extension.contextMenus.removeAll();
+  for (const { command, ...item } of menuItems) {
+    extension.contextMenus.create({ ...item, contexts: ["all"] }, () => {
+      const error = extension.runtime.lastError;
+      if (error) console.warn(error.message);
+    });
   }
-}
+});
 
-browser.menus.create(
-  {
-    id: "separator-1",
-    type: "separator",
-    contexts: ["all"],
-  },
-  onCreated
-);
+extension.contextMenus.onClicked.addListener(async (info, tab) => {
+  const item = menuItems.find(({ id }) => id === info.menuItemId);
+  if (!item?.command || tab?.id == null) return;
 
-browser.menus.create(
-  {
-    id: "toggle-cloaker",
-    title: "Toggle Cloaker",
-    contexts: ["all"],
-  },
-  onCreated
-);
-
-browser.menus.create(
-  {
-    id: "disable-cloaker",
-    title: "Disable Cloaker",
-    contexts: ["all"],
-  },
-  onCreated
-);
-
-browser.menus.create(
-  {
-    id: "make-all-visible",
-    title: "Make All Visible",
-    contexts: ["all"],
-  },
-  onCreated
-);
-
-browser.menus.onClicked.addListener((info, tab) => {
-  console.log(browser.tabs);
-  switch (info.menuItemId) {
-    case "toggle-cloaker":
-      browser.tabs.sendMessage(tab.id, {
-        command: "cloak",
-      });
-      break;
-    case "disable-cloaker":
-      browser.tabs.sendMessage(tab.id, {
-        command: "uncloak",
-      });
-      break;
-    case "make-all-visible":
-      browser.tabs.sendMessage(tab.id, {
-        command: "clear",
-      });
-      break;
+  try {
+    const response = await extension.tabs.sendMessage(tab.id, { command: item.command });
+    if (!response?.ok) throw new Error("Cloaker command failed.");
+  } catch (error) {
+    console.warn("Cloaker could not reach the selected tab.", error);
   }
 });
