@@ -1,5 +1,5 @@
 .cloaker-cloak {
-  visibility: hidden !important;
+  display: none !important;
 }
 
 #cloaker-overlay {
@@ -10,7 +10,7 @@
   inset: 0;
 }
 
-#cloaker-overlay > .cloaker-highlight {
+#cloaker-overlay>.cloaker-highlight {
   position: absolute;
   box-sizing: border-box;
   pointer-events: none;
@@ -18,11 +18,11 @@
   background: rgb(32 80 129 / 35%);
 }
 
-#cloaker-overlay > .cloaker-highlight[hidden] {
+#cloaker-overlay>.cloaker-highlight[hidden] {
   display: none;
 }
 
-#cloaker-overlay > .cloaker-veil {
+#cloaker-overlay>.cloaker-veil {
   position: absolute;
   pointer-events: none;
   transform-origin: top;
