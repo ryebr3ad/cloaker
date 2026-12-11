@@ -43,12 +43,9 @@
   async function generateHash(elem) {
     const clone = elem.cloneNode(false);
     const parentClone = elem.parentElement.cloneNode(false);
+    const id = elem.getAttribute('id') ?? (clone.outerHTML + parentClone.outerHTML + getDirectText(elem));
 
-    let stringToHash =
-      clone.outerHTML +
-      parentClone.outerHTML +
-      getDirectText(elem) +
-      getElemPositionFromParent(elem);
+    let stringToHash = id + getElemPositionFromParent(elem);
 
     const textAsBuffer = new TextEncoder().encode(stringToHash);
     const hashBuffer = await window.crypto.subtle.digest(

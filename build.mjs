@@ -10,7 +10,7 @@ const backgroundScript = "context-menu-items.js";
 const sharedManifest = {
   manifest_version: 3,
   name: "Cloaker",
-  version: "2.0.1",
+  version: "2.0.2",
   description: "Adds the ability to hide specified HTML elements on a page",
   icons: { 48: "icons/cloak-48.png" },
   permissions: ["activeTab", "storage", "contextMenus"],
@@ -67,17 +67,16 @@ for (const [browser, settings] of Object.entries(browserSettings)) {
   const manifest = { ...sharedManifest, ...settings };
   writeFileSync(join(output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   console.log(`Built dist/${browser}`);
-}
 
-const firefoxOutput = join(dist, "firefox");
-const archiveName = `cloaker-firefox.zip`;
-const archive = join(dist, archiveName);
-const archiveFiles = ["manifest.json", ...files];
-const archiveOptions = { cwd: firefoxOutput, stdio: "inherit" };
+  const archiveName = `cloaker-${browser}.zip`;
+  const archive = join(dist, archiveName);
+  const archiveFiles = ["manifest.json", ...files];
+  const archiveOptions = { cwd: output, stdio: "inherit" };
 
-if (process.platform === "win32") {
-  execFileSync("tar.exe", ["--format", "zip", "-cf", archive, ...archiveFiles], archiveOptions);
-} else {
-  execFileSync("zip", ["-FS", archive, ...archiveFiles], archiveOptions);
+  if (process.platform === "win32") {
+    execFileSync("tar.exe", ["--format", "zip", "-cf", archive, ...archiveFiles], archiveOptions);
+  } else {
+    execFileSync("zip", ["-FS", archive, ...archiveFiles], archiveOptions);
+  }
+  console.log(`Built dist/${archiveName}`);
 }
-console.log(`Built dist/${archiveName}`);
