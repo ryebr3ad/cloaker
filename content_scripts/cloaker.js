@@ -29,6 +29,7 @@
   let overlay = null;
   let highlight = null;
   let pointer = null;
+  const pendingCloaks = new Map();
 
   async function hashAllElements() {
     const query = CONTAINER_ELEMENTS.map(
@@ -41,19 +42,31 @@
   }
 
   async function generateHash(elem) {
-    const clone = elem.cloneNode(false);
-    const parentClone = elem.parentElement.cloneNode(false);
-    const id = elem.getAttribute('id') ?? (clone.outerHTML + parentClone.outerHTML + getDirectText(elem));
+    const id = elem.id;
+    let identity;
 
-    let stringToHash = id + getElemPositionFromParent(elem);
+    if (id.trim() && elem.ownerDocument.querySelectorAll(`#${CSS.escape(id)}`).length === 1) {
+      identity = ["id", id];
+    } else {
+      const path = [];
+      for (let node = elem; node; node = node.parentElement) {
+        let ordinal = 0;
+        for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+          if (sibling.localName === node.localName) ordinal++;
+        }
+        path.push([node.localName, ordinal]);
+      }
 
-    const textAsBuffer = new TextEncoder().encode(stringToHash);
-    const hashBuffer = await window.crypto.subtle.digest(
-      "SHA-256",
-      textAsBuffer
-    );
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map((item) => item.toString(16).padStart(2, "0")).join("");
+      const directText = getDirectText(elem).replace(/\s+/g, " ");
+      identity = ["path", path.reverse(), directText];
+    }
+
+    const bytes = new TextEncoder().encode(JSON.stringify(identity));
+    const digest = await window.crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    ).join("");
+    return hex;
   }
 
   function getDirectText(elem) {
@@ -150,22 +163,54 @@
     updateHighlight();
   }
 
+  async function dropVeil(elem) {
+    if (!overlay || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const { left, top, width, height } = elem.getBoundingClientRect();
+    const veil = document.createElement("div");
+    veil.className = "cloaker-veil";
+    Object.assign(veil.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      width: `${width}px`,
+      height: `${height}px`,
+    });
+    overlay.append(veil);
+
+    try {
+      await veil.animate(
+        [{ transform: "scaleY(0)" }, { transform: "scaleY(1)" }],
+        { duration: 360, easing: "cubic-bezier(.5, 0, .85, 1)", fill: "forwards" }
+      ).finished;
+    } finally {
+      veil.remove();
+    }
+  }
+
   async function digestClick(event) {
     event.preventDefault();
     event.stopPropagation();
     applyHover(event);
     const elem = targets[selectedIndex]?.element;
-    if (!elem) return;
+    if (!elem || pendingCloaks.has(elem)) return;
 
+    const selection = {};
+    pendingCloaks.set(elem, selection);
     try {
       const hash = elem.getAttribute(CLOAKER_ATTR_NAME) ?? await generateHash(elem);
       const { [hostname]: hashes = [] } = await extension.storage.local.get(hostname);
+      if (pendingCloaks.get(elem) !== selection) return;
       elem.setAttribute(CLOAKER_ATTR_NAME, hash);
       await extension.storage.local.set({ [hostname]: [...hashes, hash] });
-      elem.classList.add(CLOAK_CLASS);
+      if (pendingCloaks.get(elem) === selection) {
+        await dropVeil(elem).catch(() => {});
+        if (pendingCloaks.get(elem) === selection) elem.classList.add(CLOAK_CLASS);
+      }
       if (overlay) updateHighlight();
     } catch (error) {
       console.warn("Cloaker could not save the selected element.", error);
+    } finally {
+      if (pendingCloaks.get(elem) === selection) pendingCloaks.delete(elem);
     }
   }
 
@@ -196,6 +241,7 @@
       targets = [];
       selectedIndex = 0;
     } else if (message.command === "clear") {
+      pendingCloaks.clear();
       await extension.storage.local.remove(hostname);
       document.querySelectorAll(`.${CLOAK_CLASS}`).forEach((elem) => {
         elem.classList.remove(CLOAK_CLASS);
@@ -212,7 +258,7 @@
         const elem = document.querySelector(
           `[${CLOAKER_ATTR_NAME}='${hash}']`
         );
-        if (elem) elem.classList.add(CLOAK_CLASS);
+        if (elem && !pendingCloaks.has(elem)) elem.classList.add(CLOAK_CLASS);
       }
     }
   }
